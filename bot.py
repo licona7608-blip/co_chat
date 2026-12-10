@@ -16,10 +16,7 @@ JB_AI_API_KEY = os.getenv("JB_AI_API_KEY")
 JB_AI_ENDPOINT = os.getenv("JB_AI_ENDPOINT", "https://ai.jbe.go.kr/api/v1/chat/completions/")
 JB_AI_MODEL = os.getenv("JB_AI_MODEL", "claude-sonnet-5-5")
 
-gemini_client = genai.Client(
-    vertexai=True,
-    api_key=GEMINI_API_KEY,
-)
+gemini_client = genai.Client(api_key=GEMINI_API_KEY)
 
 # Render Web Service 포트 검사 통과용 더미 웹서버
 class HealthCheckHandler(BaseHTTPRequestHandler):
