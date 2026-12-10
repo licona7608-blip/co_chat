@@ -1,4 +1,6 @@
 import os
+import threading
+from http.server import HTTPServer, BaseHTTPRequestHandler
 import requests
 from dotenv import load_dotenv
 from google import genai
@@ -19,10 +21,21 @@ gemini_client = genai.Client(
     api_key=GEMINI_API_KEY,
 )
 
+# Render Web Service 포트 검사 통과용 더미 웹서버
+class HealthCheckHandler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(b"Bot is running")
+
+def run_dummy_server():
+    port = int(os.environ.get("PORT", 10000))
+    server = HTTPServer(("0.0.0.0", port), HealthCheckHandler)
+    server.serve_forever()
+
 def is_authorized(update: Update) -> bool:
     return update.effective_user and update.effective_user.id == ALLOWED_USER_ID
 
-# 1) 제미나이 호출
 def ask_gemini(prompt: str) -> str:
     response = gemini_client.models.generate_content(
         model="gemini-3.5-flash-lite",
@@ -30,7 +43,6 @@ def ask_gemini(prompt: str) -> str:
     )
     return response.text
 
-# 2) 전북AI(Claude Sonnet 5.5) 호출
 def ask_jb_ai(prompt: str) -> str:
     headers = {
         "Authorization": f"Bearer {JB_AI_API_KEY}",
@@ -57,12 +69,10 @@ def ask_jb_ai(prompt: str) -> str:
             last_error = e
     raise RuntimeError(f"전북AI 호출 실패: {last_error}")
 
-# 긴 메시지 분할 전송 (텔레그램 4096자 제한 대응)
 async def send_long_message(update: Update, text: str):
     for i in range(0, len(text), 4000):
         await update.message.reply_text(text[i:i+4000])
 
-# /gm 명령어 (제미나이 단독)
 async def handle_gm(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not is_authorized(update):
         return
@@ -76,7 +86,6 @@ async def handle_gm(update: Update, context: ContextTypes.DEFAULT_TYPE):
     except Exception as e:
         await update.message.reply_text(f"Gemini 오류: {e}")
 
-# /jb 명령어 (전북AI 단독)
 async def handle_jb(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not is_authorized(update):
         return
@@ -90,7 +99,6 @@ async def handle_jb(update: Update, context: ContextTypes.DEFAULT_TYPE):
     except Exception as e:
         await update.message.reply_text(f"{e}")
 
-# /col 명령어 (전북AI + 제미나이 상호 토론 후 최종 답변)
 async def handle_collab(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not is_authorized(update):
         return
@@ -102,18 +110,13 @@ async def handle_collab(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text("🤝 전북AI와 제미나이가 서로 의견을 주고받으며 답변을 작성 중입니다...")
 
     try:
-        # 1단계: 전북AI 초안 생성
         draft = ask_jb_ai(f"다음 질문에 대해 핵심을 짚어 체계적인 1차 답변을 작성해줘:\n{prompt}")
-
-        # 2단계: 제미나이 검토 및 보완 제안
         review_prompt = (
             f"사용자 질문: {prompt}\n\n"
             f"다른 AI(전북AI)가 작성한 1차 답변:\n{draft}\n\n"
             "위 1차 답변을 검토해서 놓친 관점, 더 구체화할 아이디어, 보완할 점을 간결하게 피드백해줘."
         )
         critique = ask_gemini(review_prompt)
-
-        # 3단계: 전북AI가 제미나이 피드백을 반영해 최종본 완성
         final_prompt = (
             f"사용자 질문: {prompt}\n\n"
             f"네가 작성한 1차 답변:\n{draft}\n\n"
@@ -132,7 +135,6 @@ async def handle_collab(update: Update, context: ContextTypes.DEFAULT_TYPE):
     except Exception as e:
         await update.message.reply_text(f"AI 협업 처리 중 오류 발생: {e}")
 
-# 일반 메시지 (기본 AI: 제미나이 응답)
 async def handle_default(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not is_authorized(update):
         return
@@ -143,6 +145,7 @@ async def handle_default(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text(f"오류 발생: {e}")
 
 if __name__ == "__main__":
+    threading.Thread(target=run_dummy_server, daemon=True).start()
     app = ApplicationBuilder().token(TELEGRAM_TOKEN).build()
     app.add_handler(CommandHandler("gm", handle_gm))
     app.add_handler(CommandHandler("jb", handle_jb))
