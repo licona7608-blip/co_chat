@@ -85,10 +85,10 @@ def ask_jb_ai(prompt: str) -> str:
         "model": JB_AI_MODEL,
         "messages": [{"role": "user", "content": prompt}],
     }
+    base_url = JB_AI_ENDPOINT.rstrip("/")
     endpoints = [
-        JB_AI_ENDPOINT,
-        "https://ai.jbe.go.kr/api/v1/chat/completions",
-        "https://ai.jbe.go.kr/v1/chat/completions",
+        f"{base_url}/chat/completions/",
+        f"{base_url}/chat/completions",
     ]
     error_logs = []
 
